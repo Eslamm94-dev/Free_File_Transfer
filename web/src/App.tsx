@@ -24,6 +24,7 @@ function App() {
   const [session, setSession] = useState<Session>();
   const [files, setFiles] = useState<File[]>([]);
   const [code, setCode] = useState('');
+  const [local, setLocal] = useState(false);
   const [qr, setQr] = useState('');
   const [scan, setScan] = useState(false);
 
@@ -34,7 +35,7 @@ function App() {
   };
   const host = (list: File[]) => {
     setQr('');
-    const c = newCode(), s = new Session(true, c, render);
+    const c = newCode(local), s = new Session(true, c, render);
     s.add(list); setSession(s); setCode(c);
     QRCode.toDataURL(`${location.origin}${location.pathname}#${c}`, { margin: 2, width: 240 }).then(setQr);
   };
@@ -77,10 +78,12 @@ function App() {
     <h1>⇄ Beam</h1>
     {mode === 'home' && <>
       <p>Send files straight from one browser to another. Keep both screens open until the transfer finishes.</p>
-      <button onClick={() => setMode('send')}>Send files</button>
+      <button onClick={() => { setLocal(true); setMode('send'); }}>Send over Wi-Fi</button>
+      <button onClick={() => { setLocal(false); setMode('send'); }}>Send over internet</button>
       <button onClick={() => setMode('receive')}>Receive files</button>
     </>}
     {mode === 'send' && !session && <>
+      <p>{local ? 'Both devices must be on the same Wi-Fi.' : 'Works across different networks.'}</p>
       {picker}
       {files.length > 0 && <p>{files.length} files selected, {fmt(files.reduce((n, f) => n + f.size, 0))}</p>}
       <ul>{files.map((f, n) => <li key={n} style={{ display: 'flex', gap: '.6rem', alignItems: 'center' }}>
