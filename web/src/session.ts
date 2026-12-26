@@ -27,10 +27,24 @@ export class Session {
   constructor(private host: boolean, code: string, private changed: () => void) {
     const id = 'beamfile-' + code;
     const peer = (this.server = host ? new Peer(id) : new Peer());
-    let taken = false;
+    let taken = false, registered = false;
+    const resume = (fresh: boolean) => {
+      if (!host || taken || !registered || peer.destroyed || document.hidden) return;
+      if (fresh && !peer.disconnected) peer.disconnect(); // the old socket may be silently dead
+      if (!peer.disconnected) return;
+      peer.reconnect();
+      this.status = 'Waiting for the other device. Same code'; this.changed();
+    };
+    const shown = () => resume(true);
+    document.addEventListener('visibilitychange', shown);
+    const timer = setInterval(() => resume(false), 3000);
+    this.cleanup = () => { clearInterval(timer); document.removeEventListener('visibilitychange', shown); };
+    peer.on('open', () => { registered = true; });
     const use = (c: DataConnection) => {
       if (taken) return void c.close(); // one receiver per code
       taken = true;
+      c.on('close', () => { if (!this.open) taken = false; });
+      c.on('error', () => { if (!this.open) taken = false; });
       c.on('open', () => {
         const pc = (this.pc = c.peerConnection);
         pc.onconnectionstatechange = () => {
@@ -46,9 +60,14 @@ export class Session {
       peer.on('connection', use);
       setTimeout(() => { if (!this.open && !taken) { peer.destroy(); this.fail('Code expired'); } }, 10 * 60_000);
     } else peer.on('open', () => use(peer.connect(id, { serialization: 'raw', reliable: true })));
-    peer.on('error', e => { if (!this.open) this.fail('Could not pair (' + e.type + '). Check the code or try again'); });
+    peer.on('error', e => {
+      const temporary = ['network', 'socket-error', 'socket-closed', 'server-error', 'unavailable-id'].includes(e.type);
+      if (host && registered && temporary) { if (!this.open) { this.status = 'Reconnecting. Your code stays the same'; this.changed(); } return; }
+      if (!this.open) this.fail('Could not pair (' + e.type + '). Check the code or try again');
+    });
   }
-  close() { this.server.destroy(); }
+  private cleanup = () => {};
+  close() { this.cleanup(); this.server.destroy(); }
   private fail(why: string) { this.failed = true; this.status = why; this.open = this.busy = this.pending = false; this.changed(); }
   private wire(dc: RTCDataChannel) {
     this.dc = dc; dc.binaryType = 'arraybuffer'; dc.bufferedAmountLowThreshold = 1024 * 1024;
