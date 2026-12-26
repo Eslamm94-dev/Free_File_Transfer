@@ -49,9 +49,10 @@ function App() {
       {i.url && <a href={i.url} download={i.name}>Download</a>}
     </li>;
   };
-  const picker = <label className="drop" onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); pick(e.dataTransfer.files); }}>
+  const picker = <><label className="drop" onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); pick(e.dataTransfer.files); }}>
     Choose or drop files<input type="file" multiple onChange={e => { pick(e.target.files); e.target.value = ''; }} />
-  </label>;
+  </label>
+  <label className="drop">Choose a folder<input type="file" multiple {...{ webkitdirectory: '' }} onChange={e => { pick(e.target.files); e.target.value = ''; }} /></label></>;
   const items = session?.items ?? [];
   const saveAll = async () => {
     const got = items.filter(i => i.url);
