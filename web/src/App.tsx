@@ -2,7 +2,7 @@ import { useEffect, useReducer, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import QRCode from 'qrcode';
 import QrScanner from 'qr-scanner';
-import { Session, Item, newCode } from './session';
+import { Session, Item, newCode, VERSION } from './session';
 import './style.css';
 
 const fmt = (n: number) => n < 1e6 ? `${(n / 1e3).toFixed(1)} KB` : n < 1e9 ? `${(n / 1e6).toFixed(1)} MB` : `${(n / 1e9).toFixed(2)} GB`;
@@ -99,7 +99,7 @@ function App() {
   const total = items.reduce((n, i) => n + i.size, 0), done = items.reduce((n, i) => n + i.done, 0);
 
   return <main>
-    <h1>⇄ Beam</h1>
+    <h1>⇄ Beam <small>version {VERSION}</small></h1>
     {mode === 'home' && <>
       <p>Send files straight from one browser to another. Keep both screens open until the transfer finishes.</p>
       <button onClick={() => setMode('send')}>Send files</button>

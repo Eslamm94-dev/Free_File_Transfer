@@ -3,6 +3,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 
 const CHUNK = 64 * 1024, WINDOW = 8 * 1024 * 1024;
+export const VERSION = '3';
 export type Item = { id: number; name: string; size: number; type: string; done: number; status: string; url?: string; blob?: Blob; file?: File };
 export const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), b => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('');
 
