@@ -112,7 +112,7 @@ export class Session {
     this.changed();
   }
   answer(ok: boolean) {
-    this.pending = false; this.busy = ok; this.cancelled = false;
+    this.pending = false; this.busy = ok; this.cancelled = false; this.unacked = 0;
     this.items.forEach(i => { if (i.status === 'Offered') i.status = ok ? 'Queued' : 'Rejected'; });
     this.say({ t: ok ? 'accept' : 'reject' }); this.changed();
   }
@@ -169,8 +169,9 @@ export class Session {
     else if (m.t === 'ack') this.acked += m.n;
     else if (m.t === 'start' && this.busy) {
       this.cur = this.items.find(i => i.id === m.id)!;
-      this.out = await sink(this.cur.type); this.hash = sha256.create(); this.unacked = 0; this.cur.status = 'Receiving';
+      this.out = await sink(this.cur.type); this.hash = sha256.create(); this.cur.status = 'Receiving';
     } else if (m.t === 'end' && this.out && this.cur) {
+      this.say({ t: 'ack', n: this.unacked }); this.unacked = 0; // confirm the last part of each file
       const blob = await this.out.finish();
       const ok = blob.size === this.cur.size && bytesToHex(this.hash.digest()) === m.hash;
       this.cur.status = ok ? 'Verified' : 'Failed check';
