@@ -75,7 +75,10 @@ function App() {
     {mode === 'send' && !session && <>
       {picker}
       {files.length > 0 && <p>{files.length} files selected, {fmt(files.reduce((n, f) => n + f.size, 0))}</p>}
-      <ul>{files.map((f, n) => <li key={n}><b>{f.name}</b><small>{fmt(f.size)}</small></li>)}</ul>
+      <ul>{files.map((f, n) => <li key={n} style={{ display: 'flex', gap: '.6rem', alignItems: 'center' }}>
+        <span style={{ flex: 1, minWidth: 0 }}><b>{f.name}</b><small>{fmt(f.size)}</small></span>
+        <button style={{ width: 'auto' }} aria-label={`Remove ${f.name}`} onClick={() => setFiles(old => old.filter((_, i) => i !== n))}>✕</button>
+      </li>)}</ul>
       <button disabled={!files.length} onClick={host}>Create code</button>
     </>}
     {mode === 'receive' && !session && <>
