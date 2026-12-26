@@ -1,0 +1,101 @@
+import { useEffect, useReducer, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import QRCode from 'qrcode';
+import QrScanner from 'qr-scanner';
+import { Session, Item, newCode } from './session';
+import './style.css';
+
+const fmt = (n: number) => n < 1e6 ? `${(n / 1e3).toFixed(1)} KB` : n < 1e9 ? `${(n / 1e6).toFixed(1)} MB` : `${(n / 1e9).toFixed(2)} GB`;
+
+function Scanner({ found }: { found: (code: string) => void }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const s = new QrScanner(video.current!, r => { const c = r.data.split('#')[1]; if (c) { s.stop(); found(c); } }, { returnDetailedScanResult: true });
+    s.start().catch(() => setError('Camera unavailable or blocked. Type the code instead.'));
+    return () => s.destroy();
+  }, []);
+  return <><video ref={video} playsInline />{error && <p>{error}</p>}</>;
+}
+
+function App() {
+  const [, render] = useReducer(x => x + 1, 0);
+  const [mode, setMode] = useState<'home' | 'send' | 'receive'>('home');
+  const [session, setSession] = useState<Session>();
+  const [files, setFiles] = useState<File[]>([]);
+  const [code, setCode] = useState('');
+  const [qr, setQr] = useState('');
+  const [scan, setScan] = useState(false);
+
+  const join = (raw: string) => {
+    const c = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (c.length !== 8) return;
+    setMode('receive'); setScan(false); setSession(new Session(false, c, render));
+  };
+  const host = () => {
+    const c = newCode(), s = new Session(true, c, render);
+    s.add(files); setSession(s); setCode(c);
+    QRCode.toDataURL(`${location.origin}${location.pathname}#${c}`, { margin: 2, width: 240 }).then(setQr);
+  };
+  useEffect(() => { const c = location.hash.slice(1); if (c) { history.replaceState(null, '', location.pathname); join(c); } }, []);
+  const pick = (list: FileList | null) => { const f = [...(list ?? [])]; if (session) session.add(f); else setFiles(old => [...old, ...f]); };
+
+  const row = (i: Item) => {
+    const s = session!, left = s.speed ? Math.ceil((i.size - i.done) / s.speed) : 0;
+    return <li key={i.id}>
+      <b>{i.name}</b>
+      <small>{i.type || 'Unknown type'}, {fmt(i.size)}. {i.status}{['Sending', 'Receiving'].includes(i.status) && `, ${(s.speed / 1e6).toFixed(1)} MB/s, ${left}s left`}</small>
+      <progress value={i.status === 'Verified' ? 1 : i.done} max={i.status === 'Verified' ? 1 : i.size || 1} />
+      {i.url && <a href={i.url} download={i.name}>Download</a>}
+    </li>;
+  };
+  const picker = <label className="drop" onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); pick(e.dataTransfer.files); }}>
+    Choose or drop files<input type="file" multiple onChange={e => { pick(e.target.files); e.target.value = ''; }} />
+  </label>;
+  const items = session?.items ?? [];
+  const saveAll = async () => {
+    const got = items.filter(i => i.url);
+    const shared = got.map(i => new File([i.blob!], i.name, { type: i.type }));
+    const apple = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (apple && navigator.canShare?.({ files: shared })) return navigator.share({ files: shared }).catch(() => {});
+    for (const i of got) {
+      Object.assign(document.createElement('a'), { href: i.url, download: i.name }).click();
+      await new Promise(r => setTimeout(r, 400));
+    }
+  };
+  const total = items.reduce((n, i) => n + i.size, 0), done = items.reduce((n, i) => n + i.done, 0);
+
+  return <main>
+    <h1>⇄ Beam</h1>
+    {mode === 'home' && <>
+      <p>Send files straight from one browser to another. Keep both screens open until the transfer finishes.</p>
+      <button onClick={() => setMode('send')}>Send files</button>
+      <button onClick={() => setMode('receive')}>Receive files</button>
+    </>}
+    {mode === 'send' && !session && <>
+      {picker}
+      {files.length > 0 && <p>{files.length} files selected, {fmt(files.reduce((n, f) => n + f.size, 0))}</p>}
+      <ul>{files.map((f, n) => <li key={n}><b>{f.name}</b><small>{fmt(f.size)}</small></li>)}</ul>
+      <button disabled={!files.length} onClick={host}>Create code</button>
+    </>}
+    {mode === 'receive' && !session && <>
+      <input aria-label="Pairing code" placeholder="8-character code" maxLength={9} autoCapitalize="characters" value={code} onChange={e => setCode(e.target.value)} />
+      <button onClick={() => join(code)}>Connect</button>
+      <button onClick={() => setScan(!scan)}>{scan ? 'Stop camera' : 'Scan QR code'}</button>
+      {scan && <Scanner found={join} />}
+    </>}
+    {session && <>
+      <p role="status">{session.status}{session.route && `. ${session.route}`}{session.peer && `. From ${session.peer}`}</p>
+      {mode === 'send' && !session.open && <div className="pair">{qr && <img src={qr} alt="Pairing QR code" />}<strong>{code}</strong><small>Works once and expires in 10 minutes. Share it only with the receiver.</small></div>}
+      {mode === 'send' && session.open && picker}
+      {session.pending && <><button onClick={() => session.answer(true)}>Accept</button><button onClick={() => session.answer(false)}>Reject</button></>}
+      {items.length > 0 && <><p>Total: {fmt(done)} of {fmt(total)}</p><progress value={done} max={total || 1} /></>}
+      {mode === 'receive' && !session.busy && items.some(i => i.url) && <button onClick={saveAll}>Save all ({items.filter(i => i.url).length})</button>}
+      <ul>{items.map(row)}</ul>
+      {session.busy && !session.pending && <button onClick={() => session.cancel()}>Cancel transfer</button>}
+      {mode === 'send' && session.open && !session.busy && items.some(i => i.status !== 'Verified') && <button onClick={() => session.offer()}>Retry</button>}
+    </>}
+    {mode !== 'home' && <button onClick={() => location.reload()}>Start over</button>}
+  </main>;
+}
+createRoot(document.getElementById('root')!).render(<App />);
