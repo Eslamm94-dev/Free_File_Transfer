@@ -19,7 +19,7 @@ async function sink(type: string) {
 }
 
 export class Session {
-  items: Item[] = []; status = 'Waiting for the other device'; route = ''; peer = ''; open = false; busy = false; pending = false; speed = 0;
+  items: Item[] = []; status = 'Waiting for the other device'; route = ''; peer = ''; open = false; busy = false; pending = false; speed = 0; failed = false;
   private server: Peer; private pc?: RTCPeerConnection; private dc?: RTCDataChannel;
   private cancelled = false; private sent = 0; private acked = 0; private mark = { t: 0, n: 0 };
   private out?: Awaited<ReturnType<typeof sink>>; private cur?: Item; private hash = sha256.create(); private unacked = 0;
@@ -48,12 +48,13 @@ export class Session {
     } else peer.on('open', () => use(peer.connect(id, { serialization: 'raw', reliable: true })));
     peer.on('error', e => { if (!this.open) this.fail('Could not pair (' + e.type + '). Check the code or try again'); });
   }
-  private fail(why: string) { this.status = why; this.open = this.busy = this.pending = false; this.changed(); }
+  close() { this.server.destroy(); }
+  private fail(why: string) { this.failed = true; this.status = why; this.open = this.busy = this.pending = false; this.changed(); }
   private wire(dc: RTCDataChannel) {
     this.dc = dc; dc.binaryType = 'arraybuffer'; dc.bufferedAmountLowThreshold = 1024 * 1024;
     let q = Promise.resolve();
     dc.onmessage = e => { q = q.then(() => this.receive(e.data)).catch(x => { this.cancel(); this.status = 'Could not save (storage may be full): ' + x; this.changed(); }); };
-    const ready = () => { this.open = true; this.status = 'Connected'; this.server.disconnect(); if (this.host) this.offer(); this.changed(); };
+    const ready = () => { this.failed = false; this.open = true; this.status = 'Connected'; this.server.disconnect(); if (this.host) this.offer(); this.changed(); };
     if (dc.readyState === 'open') ready(); else dc.onopen = ready;
     dc.onclose = () => this.fail('Disconnected. Unfinished files are incomplete');
   }

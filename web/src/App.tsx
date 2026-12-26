@@ -30,11 +30,12 @@ function App() {
   const join = (raw: string) => {
     const c = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (c.length !== 8) return;
-    setMode('receive'); setScan(false); setSession(new Session(false, c, render));
+    setMode('receive'); setScan(false); setCode(c); setSession(new Session(false, c, render));
   };
-  const host = () => {
+  const host = (list: File[]) => {
+    setQr('');
     const c = newCode(), s = new Session(true, c, render);
-    s.add(files); setSession(s); setCode(c);
+    s.add(list); setSession(s); setCode(c);
     QRCode.toDataURL(`${location.origin}${location.pathname}#${c}`, { margin: 2, width: 240 }).then(setQr);
   };
   useEffect(() => { const c = location.hash.slice(1); if (c) { history.replaceState(null, '', location.pathname); join(c); } }, []);
@@ -54,6 +55,12 @@ function App() {
   </label>
   <label className="drop">Choose a folder<input type="file" multiple {...{ webkitdirectory: '' }} onChange={e => { pick(e.target.files); e.target.value = ''; }} /></label></>;
   const items = session?.items ?? [];
+  const unsent = items.filter(i => i.status !== 'Verified');
+  const canRetry = session?.failed && (mode === 'send' ? unsent.length > 0 : !items.some(i => i.url));
+  const retry = () => {
+    session!.close();
+    if (mode === 'send') host(unsent.map(i => i.file!)); else join(code);
+  };
   const saveAll = async () => {
     const got = items.filter(i => i.url);
     const shared = got.map(i => new File([i.blob!], i.name, { type: i.type }));
@@ -80,7 +87,7 @@ function App() {
         <span style={{ flex: 1, minWidth: 0 }}><b>{f.name}</b><small>{fmt(f.size)}</small></span>
         <button style={{ width: 'auto' }} aria-label={`Remove ${f.name}`} onClick={() => setFiles(old => old.filter((_, i) => i !== n))}>✕</button>
       </li>)}</ul>
-      <button disabled={!files.length} onClick={host}>Create code</button>
+      <button disabled={!files.length} onClick={() => host(files)}>Create code</button>
     </>}
     {mode === 'receive' && !session && <>
       <input aria-label="Pairing code" placeholder="8-character code" maxLength={9} autoCapitalize="characters" value={code} onChange={e => setCode(e.target.value)} />
@@ -90,7 +97,8 @@ function App() {
     </>}
     {session && <>
       <p role="status">{session.status}{session.route && `. ${session.route}`}{session.peer && `. From ${session.peer}`}</p>
-      {mode === 'send' && !session.open && <div className="pair">{qr && <img src={qr} alt="Pairing QR code" />}<strong>{code}</strong><small>Works once and expires in 10 minutes. Share it only with the receiver.</small></div>}
+      {canRetry && <button onClick={retry}>Try again</button>}
+      {mode === 'send' && !session.open && !session.failed && <div className="pair">{qr && <img src={qr} alt="Pairing QR code" />}<strong>{code}</strong><small>Works once and expires in 10 minutes. Share it only with the receiver.</small></div>}
       {mode === 'send' && session.open && picker}
       {session.pending && <><button onClick={() => session.answer(true)}>Accept</button><button onClick={() => session.answer(false)}>Reject</button></>}
       {items.length > 0 && <><p>Total: {fmt(done)} of {fmt(total)}</p><progress value={done} max={total || 1} /></>}
