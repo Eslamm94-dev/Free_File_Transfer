@@ -1,7 +1,7 @@
+import { Peer, DataConnection } from 'peerjs';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 
-const SIGNAL = import.meta.env.VITE_SIGNAL_URL ?? 'ws://localhost:8787';
 const CHUNK = 64 * 1024, WINDOW = 8 * 1024 * 1024;
 export type Item = { id: number; name: string; size: number; type: string; done: number; status: string; url?: string; blob?: Blob; file?: File };
 export const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), b => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('');
@@ -20,46 +20,41 @@ async function sink(type: string) {
 
 export class Session {
   items: Item[] = []; status = 'Waiting for the other device'; route = ''; peer = ''; open = false; busy = false; pending = false; speed = 0;
-  private ws: WebSocket; private pc?: RTCPeerConnection; private dc?: RTCDataChannel;
+  private server: Peer; private pc?: RTCPeerConnection; private dc?: RTCDataChannel;
   private cancelled = false; private sent = 0; private acked = 0; private mark = { t: 0, n: 0 };
   private out?: Awaited<ReturnType<typeof sink>>; private cur?: Item; private hash = sha256.create(); private unacked = 0;
 
   constructor(private host: boolean, code: string, private changed: () => void) {
-    this.ws = new WebSocket(`${SIGNAL}/?code=${code}&role=${host ? 'host' : 'join'}`);
-    let q = Promise.resolve();
-    this.ws.onmessage = e => { q = q.then(() => this.signal(JSON.parse(e.data))).catch(x => this.fail(String(x))); };
-    this.ws.onclose = e => { if (!this.open) this.fail(e.code === 4001 ? 'Code expired' : 'Could not pair. The code may be wrong, expired or used, or the server is unreachable'); };
+    const id = 'beamfile-' + code;
+    const peer = (this.server = host ? new Peer(id) : new Peer());
+    let taken = false;
+    const use = (c: DataConnection) => {
+      if (taken) return void c.close(); // one receiver per code
+      taken = true;
+      c.on('open', () => {
+        const pc = (this.pc = c.peerConnection);
+        pc.onconnectionstatechange = () => {
+          if (pc.connectionState === 'failed') this.fail('Connection failed. Try another network');
+          else if (pc.connectionState === 'disconnected') { this.status = 'Connection interrupted'; this.changed(); }
+          else if (pc.connectionState === 'connected') { this.status = 'Connected'; this.findRoute(); }
+        };
+        this.wire(c.dataChannel);
+        this.findRoute();
+      });
+    };
+    if (host) {
+      peer.on('connection', use);
+      setTimeout(() => { if (!this.open && !taken) { peer.destroy(); this.fail('Code expired'); } }, 10 * 60_000);
+    } else peer.on('open', () => use(peer.connect(id, { serialization: 'raw', reliable: true })));
+    peer.on('error', e => { if (!this.open) this.fail('Could not pair (' + e.type + '). Check the code or try again'); });
   }
   private fail(why: string) { this.status = why; this.open = this.busy = this.pending = false; this.changed(); }
-  private async signal(m: any) {
-    if (m.type === 'ready') {
-      const pc = (this.pc = new RTCPeerConnection({ iceServers: m.iceServers }));
-      pc.onicecandidate = e => e.candidate && this.ws.send(JSON.stringify({ type: 'ice', c: e.candidate }));
-      pc.onconnectionstatechange = () => {
-        if (pc.connectionState === 'failed') this.fail('Connection failed. This network may need a TURN relay');
-        else if (pc.connectionState === 'disconnected') { this.status = 'Connection interrupted'; this.changed(); }
-        else if (pc.connectionState === 'connected') { this.status = 'Connected'; this.findRoute(); }
-      };
-      pc.ondatachannel = e => this.wire(e.channel);
-      if (this.host) {
-        this.wire(pc.createDataChannel('files'));
-        await pc.setLocalDescription();
-        this.ws.send(JSON.stringify({ type: 'offer', d: pc.localDescription }));
-      }
-    } else if (m.type === 'ice') await this.pc!.addIceCandidate(m.c);
-    else {
-      await this.pc!.setRemoteDescription(m.d);
-      if (m.type === 'offer') {
-        await this.pc!.setLocalDescription();
-        this.ws.send(JSON.stringify({ type: 'answer', d: this.pc!.localDescription }));
-      }
-    }
-  }
   private wire(dc: RTCDataChannel) {
     this.dc = dc; dc.binaryType = 'arraybuffer'; dc.bufferedAmountLowThreshold = 1024 * 1024;
     let q = Promise.resolve();
     dc.onmessage = e => { q = q.then(() => this.receive(e.data)).catch(x => { this.cancel(); this.status = 'Could not save (storage may be full): ' + x; this.changed(); }); };
-    dc.onopen = () => { this.open = true; this.status = 'Connected'; this.ws.close(); if (this.host) this.offer(); this.changed(); };
+    const ready = () => { this.open = true; this.status = 'Connected'; this.server.disconnect(); if (this.host) this.offer(); this.changed(); };
+    if (dc.readyState === 'open') ready(); else dc.onopen = ready;
     dc.onclose = () => this.fail('Disconnected. Unfinished files are incomplete');
   }
   private async findRoute() {
