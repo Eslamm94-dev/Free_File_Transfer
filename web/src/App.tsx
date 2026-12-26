@@ -18,6 +18,24 @@ function Scanner({ found }: { found: (code: string) => void }) {
   return <><video ref={video} playsInline />{error && <p>{error}</p>}</>;
 }
 
+// Reads dropped files and folders, including subfolders
+async function dropped(data: DataTransfer): Promise<File[]> {
+  const out: File[] = [];
+  const walk = async (entry: any): Promise<void> => {
+    if (entry.isFile) return void out.push(await new Promise<File>((ok, no) => entry.file(ok, no)));
+    const reader = entry.createReader();
+    for (;;) { // the browser returns a folder's contents in batches
+      const batch = await new Promise<any[]>((ok, no) => reader.readEntries(ok, no));
+      if (!batch.length) return;
+      for (const child of batch) await walk(child);
+    }
+  };
+  const entries = [...data.items].map(i => i.webkitGetAsEntry?.()).filter(Boolean); // must be read before any await
+  if (!entries.length) return [...data.files];
+  for (const entry of entries) await walk(entry);
+  return out;
+}
+
 function App() {
   const [, render] = useReducer(x => x + 1, 0);
   const [mode, setMode] = useState<'home' | 'send' | 'receive'>('home');
@@ -39,7 +57,7 @@ function App() {
     QRCode.toDataURL(`${location.origin}${location.pathname}#${c}`, { margin: 2, width: 240 }).then(setQr);
   };
   useEffect(() => { const c = location.hash.slice(1); if (c) { history.replaceState(null, '', location.pathname); join(c); } }, []);
-  const pick = (list: FileList | null) => { const f = [...(list ?? [])]; if (session) session.add(f); else setFiles(old => [...old, ...f]); };
+  const pick = (list: FileList | File[] | null) => { const f = [...(list ?? [])]; if (session) session.add(f); else setFiles(old => [...old, ...f]); };
 
   const row = (i: Item) => {
     const s = session!, left = s.speed ? Math.ceil((i.size - i.done) / s.speed) : 0;
@@ -53,12 +71,12 @@ function App() {
   const [over, setOver] = useState(false);
   useEffect(() => { // drop anywhere on the page, so a near miss never opens the file in the browser
     const drag = (e: DragEvent) => { e.preventDefault(); setOver(e.type === 'dragover' || (e.type === 'dragleave' && !!e.relatedTarget)); };
-    const drop = (e: DragEvent) => { drag(e); if (mode === 'send' && (!session || session.open)) pick(e.dataTransfer?.files ?? null); };
+    const drop = (e: DragEvent) => { drag(e); if (mode === 'send' && (!session || session.open)) void dropped(e.dataTransfer!).then(pick).catch(() => alert('Could not read that folder. Use Choose a folder instead')); };
     addEventListener('dragover', drag); addEventListener('dragleave', drag); addEventListener('drop', drop);
     return () => { removeEventListener('dragover', drag); removeEventListener('dragleave', drag); removeEventListener('drop', drop); };
   });
   const picker = <><label className="drop" style={{ padding: '3rem 1rem', textAlign: 'center', background: over ? '#8883' : undefined }}>
-    {over ? 'Drop to add' : 'Drag files here, or click to choose'}<input type="file" multiple onChange={e => { pick(e.target.files); e.target.value = ''; }} />
+    {over ? 'Drop to add' : 'Drag files or folders here, or click to choose files'}<input type="file" multiple onChange={e => { pick(e.target.files); e.target.value = ''; }} />
   </label>
   <label className="drop">Choose a folder<input type="file" multiple {...{ webkitdirectory: '' }} onChange={e => { pick(e.target.files); e.target.value = ''; }} /></label></>;
   const items = session?.items ?? [];
