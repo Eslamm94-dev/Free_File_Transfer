@@ -69,6 +69,7 @@ function App() {
     </li>;
   };
   const [over, setOver] = useState(false);
+  const [copied, setCopied] = useState('');
   useEffect(() => { // drop anywhere on the page, so a near miss never opens the file in the browser
     const drag = (e: DragEvent) => { e.preventDefault(); setOver(e.type === 'dragover' || (e.type === 'dragleave' && !!e.relatedTarget)); };
     const drop = (e: DragEvent) => { drag(e); if (mode === 'send' && (!session || session.open)) void dropped(e.dataTransfer!).then(pick).catch(() => alert('Could not read that folder. Use Choose a folder instead')); };
@@ -123,7 +124,7 @@ function App() {
     {session && <>
       <p role="status">{session.status}{session.route && `. ${session.route}`}{session.peer && `. From ${session.peer}`}</p>
       {canRetry && <button onClick={retry}>Try again</button>}
-      {mode === 'send' && !session.open && !session.failed && <div className="pair">{qr && <img src={qr} alt="Pairing QR code" />}<strong>{code}</strong><small>Works once and expires in 10 minutes. Share it only with the receiver.</small></div>}
+      {mode === 'send' && !session.open && !session.failed && <div className="pair">{qr && <img src={qr} alt="Pairing QR code" />}<strong>{code}</strong><button onClick={() => navigator.clipboard.writeText(code).then(() => setCopied(code), () => alert('Could not copy. Press and hold the code to copy it'))}>{copied === code ? 'Copied' : 'Copy code'}</button><small>Works once and expires in 10 minutes. Share it only with the receiver.</small></div>}
       {mode === 'send' && session.open && picker}
       {session.pending && <><button onClick={() => session.answer(true)}>Accept</button><button onClick={() => session.answer(false)}>Reject</button></>}
       {items.length > 0 && <><p>Total: {fmt(done)} of {fmt(total)}</p><progress value={done} max={total || 1} /></>}
