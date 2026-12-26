@@ -50,8 +50,15 @@ function App() {
       {i.url && <a href={i.url} download={i.name}>Download</a>}
     </li>;
   };
-  const picker = <><label className="drop" onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); pick(e.dataTransfer.files); }}>
-    Choose or drop files<input type="file" multiple onChange={e => { pick(e.target.files); e.target.value = ''; }} />
+  const [over, setOver] = useState(false);
+  useEffect(() => { // drop anywhere on the page, so a near miss never opens the file in the browser
+    const drag = (e: DragEvent) => { e.preventDefault(); setOver(e.type === 'dragover' || (e.type === 'dragleave' && !!e.relatedTarget)); };
+    const drop = (e: DragEvent) => { drag(e); if (mode === 'send' && (!session || session.open)) pick(e.dataTransfer?.files ?? null); };
+    addEventListener('dragover', drag); addEventListener('dragleave', drag); addEventListener('drop', drop);
+    return () => { removeEventListener('dragover', drag); removeEventListener('dragleave', drag); removeEventListener('drop', drop); };
+  });
+  const picker = <><label className="drop" style={{ padding: '3rem 1rem', textAlign: 'center', background: over ? '#8883' : undefined }}>
+    {over ? 'Drop to add' : 'Drag files here, or click to choose'}<input type="file" multiple onChange={e => { pick(e.target.files); e.target.value = ''; }} />
   </label>
   <label className="drop">Choose a folder<input type="file" multiple {...{ webkitdirectory: '' }} onChange={e => { pick(e.target.files); e.target.value = ''; }} /></label></>;
   const items = session?.items ?? [];
