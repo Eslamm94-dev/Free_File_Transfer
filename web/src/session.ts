@@ -4,9 +4,7 @@ import { bytesToHex } from '@noble/hashes/utils.js';
 
 const CHUNK = 64 * 1024, WINDOW = 8 * 1024 * 1024;
 export type Item = { id: number; name: string; size: number; type: string; done: number; status: string; url?: string; blob?: Blob; file?: File };
-const random = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), b => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('');
-// Codes starting with 2 mean Wi-Fi only, so the receiver follows the sender's choice
-export const newCode = (local: boolean) => { const c = random(); return (local ? '2' : c[0] === '2' ? '3' : c[0]) + c.slice(1); };
+export const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), b => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('');
 
 async function sink(type: string) {
   try { // disk-backed where the browser supports it
@@ -28,9 +26,7 @@ export class Session {
 
   constructor(private host: boolean, code: string, private changed: () => void) {
     const id = 'beamfile-' + code;
-    const local = code[0] === '2';
-    const options = local ? { config: { iceServers: [] } } : {}; // no STUN or relay
-    const peer = (this.server = host ? new Peer(id, options) : new Peer(options));
+    const peer = (this.server = host ? new Peer(id) : new Peer());
     let taken = false, registered = false;
     const resume = (fresh: boolean) => {
       if (!host || taken || !registered || peer.destroyed || document.hidden) return;
@@ -52,7 +48,7 @@ export class Session {
       setTimeout(() => {
         if (this.open) return;
         c.close(); taken = false;
-        const why = local ? 'Could not connect over Wi-Fi. Use the same network, or send over internet' : 'Could not connect. Try another network';
+        const why = 'Could not connect. Try another network';
         if (host) { this.status = why; this.changed(); } else this.fail(why);
       }, 20_000);
       c.on('open', () => {
